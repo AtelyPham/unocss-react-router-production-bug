@@ -1,79 +1,121 @@
-# Welcome to React Router!
+# UnoCSS Production Build Bug Reproduction
 
-A modern, production-ready template for building full-stack React applications using React Router.
+This repository demonstrates a bug in UnoCSS where CSS classes are not generated in production builds when using:
+- UnoCSS Vite plugin (global mode)
+- React Router 7 with Vite Environment API (`unstable_viteEnvironmentApi`)
+- Cloudflare Vite plugin
 
-## Features
+## Bug Description
 
-- 🚀 Server-side rendering
-- ⚡️ Hot Module Replacement (HMR)
-- 📦 Asset bundling and optimization
-- 🔄 Data loading and mutations
-- 🔒 TypeScript by default
-- 🎉 TailwindCSS for styling
-- 📖 [React Router docs](https://reactrouter.com/)
+**Problem**: UnoCSS fails to generate utility classes in production builds, resulting in unstyled components.
 
-## Getting Started
+**Root Cause**: The UnoCSS Vite plugin in global mode fails to find the `vite:css-post` plugin when using React Router 7's Vite Environment API. This causes CSS generation to be silently skipped.
 
-### Installation
+**Warning in build output**:
+```
+[plugin unocss:global:build:generate] [unocss] failed to find vite:css-post plugin. It might be an internal bug of UnoCSS
+```
 
-Install the dependencies:
+## Reproduction Steps
 
+### 1. Install dependencies
 ```bash
-npm install
+pnpm install
 ```
 
-### Development
-
-Start the development server with HMR:
-
+### 2. Run development mode (works correctly ✅)
 ```bash
-npm run dev
+pnpm dev
 ```
+Visit the app - all utility classes are applied correctly.
 
-Your application will be available at `http://localhost:5173`.
-
-## Previewing the Production Build
-
-Preview the production build locally:
-
+### 3. Build for production (fails ❌)
 ```bash
-npm run preview
+pnpm build
 ```
 
-## Building for Production
+### 4. Verify the bug
 
-Create a production build:
-
+Check the generated CSS file size:
 ```bash
-npm run build
+ls -lh build/client/assets/*.css
 ```
 
-## Deployment
+Expected: ~5KB+ of utility classes
+Actual: ~0.05 KB (only layer markers)
 
-Deployment is done using the Wrangler CLI.
-
-To build and deploy directly to production:
-
-```sh
-npm run deploy
+Check CSS contents:
+```bash
+cat build/client/assets/root-*.css
 ```
 
-To deploy a preview URL:
+Expected: All utility classes (flex, bg-white, text-3xl, etc.)
+Actual: Only `#--unocss--{layer:__ALL__;escape-view:\"'\`\\}`
 
-```sh
-npx wrangler versions upload
+Search for missing classes:
+```bash
+grep -E "(flex|bg-white|text-3xl)" build/client/assets/*.css
 ```
 
-You can then promote a version to production after verification or roll it out progressively.
+Expected: Classes found
+Actual: No matches (classes are missing)
 
-```sh
-npx wrangler versions deploy
+## Workaround
+
+Add `mode: 'per-module'` to UnoCSS config in `vite.config.ts`:
+
+```typescript
+unoCss({
+  mode: 'per-module', // This fixes the issue
+}),
 ```
 
-## Styling
+Then rebuild:
+```bash
+pnpm build
+```
 
-This template comes with [Tailwind CSS](https://tailwindcss.com/) already configured for a simple default starting experience. You can use whatever CSS framework you prefer.
+The CSS file will now be ~5KB+ with all utility classes included.
 
----
+## Configuration
 
-Built with ❤️ using React Router.
+**Key configuration files:**
+
+- `vite.config.ts` - UnoCSS plugin with global mode (default), React Router plugin, Cloudflare plugin
+- `react-router.config.ts` - SSR enabled with `unstable_viteEnvironmentApi: true`
+- `uno.config.ts` - UnoCSS presets configuration
+- `app/routes/home.tsx` - Component using UnoCSS utility classes
+
+## Technical Details
+
+### UnoCSS Version
+`66.5.5`
+
+### Dependencies
+- React 19.0.0
+- React Router 7.9.5
+- Vite 7.1.2
+- UnoCSS 66.5.5
+- @cloudflare/vite-plugin 1.14.0
+- @react-router/dev 7.9.5
+
+### Environment
+- Node.js v22.x
+- pnpm 10.19.0
+- macOS (Darwin 24.6.0)
+
+## Expected Behavior
+
+UnoCSS should either:
+1. Work correctly in global mode with Vite Environment API multi-environment setups
+2. Fail loudly with a clear error (not a warning) when CSS generation is skipped
+3. Auto-detect multi-environment setups and switch to per-module mode
+4. Document the incompatibility and recommend per-module mode for this setup
+
+## Related Issue
+
+This bug has been reported to the UnoCSS repository. See the issue for more details and tracking.
+
+## License
+
+MIT
